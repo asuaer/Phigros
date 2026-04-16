@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Phigros Web</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,400;0,700;0,900;1,900&display=swap');
+        body, html { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#000; font-family:'Exo 2',sans-serif; touch-action:none; }
+        canvas { display:block; width:100%; height:100%; touch-action:none; }
+        .screen { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; background:radial-gradient(circle,#0f172a 0%,#000 100%); pointer-events:auto; transition:opacity .5s; }
+        .hidden { opacity:0; pointer-events:none; visibility:hidden; }
+        .glow { text-shadow:0 0 10px currentColor, 0 0 20px currentColor, 0 0 40px currentColor; }
+        button, input[type=text], input[type=number] { pointer-events:auto; transition:all .2s; }
+        button { border:1px solid rgba(255,255,255,.1); border-radius:4px; cursor:pointer; }
+        button:hover { background:rgba(255,255,255,.1); transform:translateY(-2px); box-shadow:0 0 30px rgba(6,182,212,.3); }
+        button:active { transform:translateY(0px); }
+        input[type=range] { accent-color:#06b6d4; pointer-events:auto; }
+        .no-scrollbar::-webkit-scrollbar { display:none; }
+        .no-scrollbar { -ms-overflow-style:none; scrollbar-width:none; }
+        #judgment-display { position:absolute; top:25%; left:50%; transform:translateX(-50%) scale(1); font-weight:900; font-size:2rem; text-transform:uppercase; font-style:italic; letter-spacing:.2em; transition:transform .1s, opacity .1s; opacity:0; pointer-events:none; }
+        #judgment-display.miss { color:#ef4444; font-size:1.5rem; text-shadow:0 0 10px rgba(239,68,68,.6); }
+        #judgment-display.perfect { color:#fde047; text-shadow:0 0 20px rgba(253,224,71,.8); }
+        #judgment-display.good { color:#93c5fd; text-shadow:0 0 20px rgba(147,197,253,.8); }
+        .diff-tab { transform:skewX(-15deg); cursor:pointer; background:rgba(255,255,255,.05); color:#6b7280; font-weight:900; transition:all .2s; pointer-events:auto; border:1px solid transparent; display:flex; align-items:center; justify-content:center; }
+        .diff-tab > div { transform:skewX(15deg); pointer-events:none; letter-spacing:1px; }
+        .diff-tab:hover { background:rgba(255,255,255,.1); color:#fff; }
+        .active-ez { background:#22c55e; color:#fff; box-shadow:0 0 20px rgba(34,197,94,.4); border-color:#4ade80; }
+        .active-hd { background:#3b82f6; color:#fff; box-shadow:0 0 20px rgba(59,130,246,.4); border-color:#60a5fa; }
+        .active-in { background:#ef4444; color:#fff; box-shadow:0 0 20px rgba(239,68,68,.4); border-color:#f87171; }
+        .glitch { animation:gl 0.2s both; }
+        @keyframes gl { 0%,100%{transform:translate(0)} 20%,60%{transform:translate(-5px,5px)} 40%{transform:translate(-5px,-5px)} 80%{transform:translate(5px,-5px)} }
+    </style>
+</head>
+<body class="text-white text-sm">
+    <audio id="default-tap-src" src="Blue.wav" class="hidden"></audio>
+    
+    <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 px-6 py-3 rounded-full font-bold tracking-widest z-[200] transition-all duration-300 pointer-events-none opacity-0 -translate-y-4 shadow-2xl text-white whitespace-nowrap text-xs md:text-sm">
+        MESSAGE
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+    <div id="loading" class="fixed inset-0 bg-black/90 flex flex-col justify-center items-center z-[100] transition-opacity duration-300 hidden">
+        <div class="w-20 h-20 border-4 border-cyan-500 border-l-transparent rounded-full animate-spin mb-6 drop-shadow-[0_0_15px_rgba(6,182,212,.8)]"></div>
+        <p id="load-text" class="tracking-[.3em] font-bold uppercase animate-pulse">Initializing...</p>
+    </div>
+
+    <div class="absolute inset-0 pointer-events-none">
+        <!-- Play UI -->
+        <div id="play-ui" class="absolute inset-0 hidden">
+            <div class="absolute top-0 w-full h-1 bg-white/10 z-50"><div id="prog" class="h-full w-0 bg-cyan-400 shadow-[0_0_10px_rgba(6,182,212,.8)]"></div></div>
+            
+            <button id="btn-pause" class="absolute top-6 left-6 w-10 h-10 md:w-12 md:h-12 bg-black/40 border border-white/20 rounded-full flex items-center justify-center z-[55] backdrop-blur-sm transition-all hover:bg-white/10 hover:scale-105 active:scale-95 shadow-[0_0_15px_rgba(255,255,255,.1)] pointer-events-auto">
+                <div class="flex gap-1 md:gap-1.5"><div class="w-1 md:w-1.5 h-4 md:h-5 bg-white rounded-sm"></div><div class="w-1 md:w-1.5 h-4 md:h-5 bg-white rounded-sm"></div></div>
+            </button>
+
+            <!-- マルチプレイ時の相手スコア表示 -->
+            <div id="opponent-info" class="absolute top-8 left-1/2 -translate-x-1/2 md:left-24 md:translate-x-0 text-center md:text-left hidden">
+                <div class="text-[10px] tracking-[.5em] text-red-400/80 font-bold mb-1">RIVAL DATA</div>
+                <div id="op-score" class="text-2xl md:text-3xl font-black glow text-red-400 font-mono opacity-80">0000000</div>
+            </div>
+
+            <div class="absolute top-10 right-10 text-right"><div class="text-[10px] tracking-[.5em] text-white/50 font-bold mb-1">DATA LINK</div><div id="score" class="text-4xl font-black glow font-mono">0000000</div></div>
+            <div id="combo-box" class="absolute top-[12%] left-1/2 -translate-x-1/2 text-center opacity-0 transition-opacity"><div id="combo" class="text-7xl font-black italic text-white/95 drop-shadow-md">0</div></div>
+            <div id="judgment-display">PERFECT</div>
+        </div>
+
+        <!-- Pause Screen -->
+        <div id="pause-screen" class="screen hidden z-[70] bg-black/80 backdrop-blur-md">
+            <h2 class="text-4xl md:text-6xl font-black italic mb-10 tracking-widest text-white drop-shadow-md">PAUSED</h2>
+            <div class="flex flex-col gap-4 w-64 md:w-80">
+                <button id="btn-resume" class="py-3 md:py-4 bg-white/10 hover:bg-white/20 border border-white/20 rounded font-bold tracking-widest text-sm md:text-base">RESUME (再開)</button>
+                <button id="btn-retry-pause" class="py-3 md:py-4 bg-white/10 hover:bg-white/20 border border-white/20 rounded font-bold tracking-widest text-sm md:text-base">RETRY (やり直し)</button>
+                <button id="btn-quit" class="py-3 md:py-4 bg-white/10 hover:bg-white/20 border border-white/20 rounded font-bold tracking-widest text-red-400 text-sm md:text-base">QUIT (曲選択へ戻る)</button>
+            </div>
+        </div>
+
+        <!-- Settings Screen -->
+        <div id="settings-screen" class="screen hidden z-[80] bg-black/80 backdrop-blur-md">
+            <div class="w-full max-w-sm p-6 bg-gray-900 border border-white/20 rounded-2xl flex flex-col gap-5 shadow-2xl pointer-events-auto">
+                <div class="flex justify-between items-center border-b border-white/10 pb-4">
+                    <h2 class="text-xl font-black italic tracking-widest text-white">SETTINGS</h2>
+                    <button id="btn-close-settings" class="text-gray-400 hover:text-white text-3xl leading-none">&times;</button>
+                </div>
+                
+                <div class="flex flex-col gap-5">
+                    <div class="flex flex-col gap-2">
+                        <div class="flex justify-between items-end">
+                            <span class="text-xs font-bold tracking-widest text-gray-300">MUSIC VOLUME</span>
+                            <span id="bgm-vol-val" class="font-mono text-cyan-400 text-sm">100%</span>
+                        </div>
+                        <input type="range" id="bgm-vol-slider" min="0" max="100" value="100" class="w-full h-2 bg-white/10 rounded-full appearance-none pointer-events-auto">
+                    </div>
+                    
+                    <div class="flex flex-col gap-2">
+                        <div class="flex justify-between items-end">
+                            <span class="text-xs font-bold tracking-widest text-gray-300">SFX VOLUME</span>
+                            <span id="se-vol-val" class="font-mono text-cyan-400 text-sm">100%</span>
+                        </div>
+                        <input type="range" id="se-vol-slider" min="0" max="100" value="100" class="w-full h-2 bg-white/10 rounded-full appearance-none pointer-events-auto">
+                    </div>
+
+                    <div class="w-full h-px bg-white/10 my-1"></div>
+
+                    <!-- カスタムSE機能 -->
+                    <div class="flex flex-col gap-3">
+                        <span class="text-xs font-bold tracking-widest text-gray-300">CUSTOM HIT SOUNDS</span>
+                        <div class="flex justify-between items-center">
+                            <span class="text-[10px] text-gray-400 font-bold">TAP SOUND</span>
+                            <button id="btn-tap-sel" class="px-3 py-1.5 bg-white/5 border border-white/20 rounded text-[10px] hover:bg-white/20 transition-colors">SELECT FILE</button>
+                            <input type="file" id="tap-file" accept="audio/*,.wav,.mp3,.ogg,.m4a" class="hidden">
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-[10px] text-gray-400 font-bold">FLICK SOUND</span>
+                            <button id="btn-flk-sel" class="px-3 py-1.5 bg-white/5 border border-white/20 rounded text-[10px] hover:bg-white/20 transition-colors">SELECT FILE</button>
+                            <input type="file" id="flk-file" accept="audio/*,.wav,.mp3,.ogg,.m4a" class="hidden">
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-[10px] text-gray-400 font-bold">DRAG SOUND</span>
+                            <button id="btn-drg-sel" class="px-3 py-1.5 bg-white/5 border border-white/20 rounded text-[10px] hover:bg-white/20 transition-colors">SELECT FILE</button>
+                            <input type="file" id="drg-file" accept="audio/*,.wav,.mp3,.ogg,.m4a" class="hidden">
+                        </div>
+                    </div>
+
+                    <!-- ギミック設定 -->
+                    <div class="flex justify-between items-center border-t border-white/10 pt-4 mt-2">
+                        <div class="flex flex-col">
+                            <span class="text-xs font-bold tracking-widest text-gray-300">AUTO GIMMICK</span>
+                            <span class="text-[10px] text-gray-500">カスタム曲で判定ラインが動く</span>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                          <input type="checkbox" id="gimmick-toggle" class="sr-only peer" checked>
+                          <div class="w-10 h-5 bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-500 shadow-inner"></div>
+                        </label>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- Title Screen -->
+        <div id="title-screen" class="screen z-[60] cursor-pointer px-4">
+            <h1 class="text-6xl md:text-8xl font-black italic drop-shadow-[0_0_30px_rgba(255,255,255,.3)] text-center leading-tight">Phigros</h1>
+            <div class="text-xs font-bold tracking-[.5em] text-cyan-400 mt-4 opacity-80 text-center">WEB EDITION</div>
+            <p class="mt-24 text-xs text-zinc-500 tracking-[1em] animate-pulse font-bold text-center">TOUCH TO START</p>
+        </div>
+
+        <!-- Select Screen -->
+        <div id="start-screen" class="screen hidden z-50 overflow-hidden">
+            <div id="sel-bg" class="absolute inset-0 transition-colors duration-700 opacity-30"></div>
+            
+            <div class="absolute top-0 w-full p-4 flex justify-between items-center z-40 bg-gradient-to-b from-black/90 to-transparent pointer-events-none">
+                <!-- タブ部分 -->
+                <div class="flex gap-4 items-end pointer-events-auto">
+                    <div id="tab-single" class="text-2xl font-black tracking-widest italic drop-shadow-md text-white cursor-pointer transition-colors">SINGLE</div>
+                    <div id="tab-multi" class="text-xl font-bold tracking-widest italic drop-shadow-md text-gray-500 cursor-pointer transition-colors hover:text-gray-300">ONLINE</div>
+                </div>
+                <div class="flex gap-2 pointer-events-auto">
+                    <button id="btn-fullscreen" class="px-3 py-1.5 bg-gray-500/20 text-gray-300 border border-gray-500/50 rounded hover:bg-gray-500 hover:text-white transition-colors text-xs font-bold">🔲 全画面</button>
+                    <button id="btn-settings" class="px-3 py-1.5 bg-gray-500/20 text-gray-300 border border-gray-500/50 rounded hover:bg-gray-500 hover:text-white transition-colors text-sm">⚙️</button>
+                    <button id="btn-file-sel" class="px-4 py-1.5 bg-cyan-500/20 text-cyan-400 border border-cyan-500/50 rounded text-xs font-bold hover:bg-cyan-500 hover:text-white shadow-[0_0_15px_rgba(6,182,212,.4)] transition-all">📁 カスタム曲</button>
+                </div>
+            </div>
+
+            <!-- Single Area -->
+            <div id="single-area" class="relative w-full h-full pt-20 pb-4 px-4 flex flex-col md:flex-row gap-4 z-10 max-w-7xl mx-auto pointer-events-none transition-opacity duration-300">
+                <div id="list" class="w-full md:w-5/12 h-2/5 md:h-full overflow-y-auto no-scrollbar pointer-events-auto flex flex-col gap-2 border-b md:border-b-0 md:border-r border-white/10 pb-4 md:pr-4 transition-opacity"></div>
+                <div id="details-area" class="w-full md:w-7/12 h-3/5 md:h-full flex flex-col items-center pointer-events-auto overflow-y-auto no-scrollbar pt-2 transition-opacity">
+                    <div id="jk-box" class="w-32 h-32 md:w-64 md:h-64 bg-zinc-900 border border-white/10 shadow-2xl flex justify-center items-center relative overflow-hidden transition-all bg-cover bg-center rounded-xl shrink-0"><div id="jk-grad" class="absolute inset-0 mix-blend-overlay"></div><span id="jk-title" class="text-xl md:text-3xl font-black italic z-10 px-4 text-center leading-tight drop-shadow-xl">Title</span></div>
+                    
+                    <div class="mt-4 text-center shrink-0">
+                        <h2 id="tr-title" class="text-3xl md:text-5xl font-black mb-1 drop-shadow-md">Track Name</h2>
+                        <p id="tr-art" class="text-xs text-gray-400 tracking-[.2em] font-bold uppercase">Artist</p>
+                        <div class="mt-3 inline-block px-5 py-1.5 bg-black/60 border border-white/10 rounded-full shadow-inner">
+                            <p id="tr-highscore" class="text-sm text-white/80 font-bold tracking-widest font-mono">HIGH SCORE: 0000000</p>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 flex flex-col items-center gap-4 p-4 rounded-2xl bg-black/40 border border-white/10 backdrop-blur-sm w-full max-w-md shrink-0">
+                        <div class="flex justify-between items-end w-full px-2">
+                            <div class="flex items-baseline gap-2"><span id="df-name" class="text-3xl font-black italic leading-none">IN</span><span id="df-lv" class="text-5xl font-black font-mono leading-none drop-shadow-lg">15</span></div>
+                            <div class="flex gap-1" id="diffs"><div class="diff-tab text-xs px-4 py-1" data-d="ez"><div>EZ</div></div><div class="diff-tab text-xs px-4 py-1" data-d="hd"><div>HD</div></div><div class="diff-tab active-in text-xs px-4 py-1" data-d="in"><div>IN</div></div></div>
+                        </div>
+                        <div id="c-set" class="hidden w-full flex-col gap-2 px-2 pb-2 border-b border-white/10">
+                            <div class="text-[10px] text-cyan-400 font-bold text-center">CUSTOM RHYTHM</div>
+                            <div class="flex justify-between gap-4">
+                                <div class="flex flex-col w-1/2"><label class="text-[10px] text-gray-400">BPM</label><input type="number" id="c-bpm" value="140" class="bg-black/50 border border-white/20 rounded px-2 py-1 text-center font-mono focus:border-cyan-400 outline-none"></div>
+                                <div class="flex flex-col w-1/2"><label class="text-[10px] text-gray-400">OFFSET(s)</label><input type="number" id="c-off" value="0.0" step="0.05" class="bg-black/50 border border-white/20 rounded px-2 py-1 text-center font-mono focus:border-cyan-400 outline-none"></div>
+                            </div>
+                        </div>
+                        <div class="flex w-full justify-between items-center px-2">
+                            <div class="flex flex-col"><span class="text-xs text-gray-400 font-bold mb-2">SPEED <span id="sp-val" class="text-white ml-2">7.0</span></span><input type="range" id="speed" min="1" max="15" step="0.5" value="7.0" class="w-32 h-2 bg-white/10 rounded-full appearance-none pointer-events-auto"></div>
+                            <button id="btn-play" class="w-16 h-16 bg-white rounded-full flex justify-center items-center hover:scale-110 active:scale-90 shadow-[0_0_30px_rgba(255,255,255,.2)] pointer-events-auto"><div class="w-0 h-0 border-y-[10px] border-y-transparent border-l-[18px] border-l-black ml-2"></div></button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Multi Lobby -->
+            <div id="multi-lobby-area" class="hidden absolute inset-0 z-30 pt-20 flex flex-col items-center justify-center bg-black/80 backdrop-blur-sm pointer-events-auto transition-opacity">
+                <h2 class="text-4xl font-black italic mb-2 tracking-widest text-cyan-400 drop-shadow-[0_0_20px_rgba(6,182,212,0.8)]">ONLINE MATCH</h2>
+                
+                <div id="offline-warning" class="hidden text-red-400 font-bold text-xs md:text-sm mb-6 text-center leading-relaxed bg-red-500/10 border border-red-500/30 p-4 rounded-lg">
+                    ⚠️ オフラインモード ⚠️<br>
+                    ダウンロードしたHTMLを開いているか、通信が制限されています。<br>
+                    オンライン対戦をするには、サイトとして公開するかプレビュー画面を利用してください。
+                </div>
+
+                <div class="flex flex-col gap-6 bg-gray-900/90 border border-white/20 p-8 rounded-xl w-full max-w-md shadow-2xl pointer-events-auto">
+                    <button id="btn-create-room" class="w-full py-4 bg-cyan-600 hover:bg-cyan-500 font-bold tracking-widest text-xl rounded transition-colors shadow-[0_0_15px_rgba(6,182,212,.4)] text-white">CREATE ROOM</button>
+                    <div class="text-center font-bold text-gray-500 tracking-[.5em]">OR</div>
+                    <div class="flex gap-2">
+                        <input type="text" id="input-room-id" placeholder="ROOM ID (4桁)" maxlength="4" class="flex-grow bg-black border border-white/20 rounded text-center text-2xl font-mono font-bold uppercase focus:border-cyan-400 focus:outline-none text-white pointer-events-auto">
+                        <button id="btn-join-room" class="px-6 py-4 bg-white/10 hover:bg-white/20 font-bold rounded tracking-widest text-white transition-colors border border-white/20">JOIN</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Multi Room Area -->
+            <div id="multi-room-area" class="hidden absolute right-0 top-0 bottom-0 w-full md:w-7/12 z-30 pt-24 px-4 md:px-8 pb-8 flex flex-col items-center bg-black/95 backdrop-blur-lg pointer-events-auto border-l border-white/10 overflow-y-auto">
+                <div class="w-full flex justify-between items-center border-b border-white/20 pb-4 mb-6">
+                    <div class="text-xl md:text-2xl font-black tracking-widest text-cyan-400 drop-shadow-md">ROOM ID: <span id="display-room-id" class="text-white font-mono tracking-widest">----</span></div>
+                    <button id="btn-leave-room" class="text-red-400 hover:text-red-300 font-bold tracking-widest text-xs md:text-sm border border-red-500/30 px-3 py-1.5 rounded transition-colors">LEAVE</button>
+                </div>
+                
+                <div class="w-full flex justify-between items-center gap-4 md:gap-8 mb-8">
+                    <div class="flex-1 bg-gradient-to-b from-white/10 to-transparent border border-white/10 rounded-xl p-4 md:p-6 flex flex-col items-center gap-2 shadow-lg">
+                        <span class="text-[10px] md:text-xs font-bold tracking-[.5em] text-cyan-400">YOU</span>
+                        <span class="text-xl md:text-3xl font-black truncate w-full text-center" id="p1-name">PLAYER 1</span>
+                        <span id="p1-status" class="text-sm md:text-lg font-bold tracking-widest text-red-400">NOT READY</span>
+                    </div>
+                    <div class="text-3xl md:text-5xl font-black italic text-gray-600 drop-shadow-md">VS</div>
+                    <div class="flex-1 bg-gradient-to-b from-white/5 to-transparent border border-white/10 rounded-xl p-4 md:p-6 flex flex-col items-center gap-2 shadow-lg">
+                        <span class="text-[10px] md:text-xs font-bold tracking-[.5em] text-red-400">RIVAL</span>
+                        <span class="text-xl md:text-3xl font-black truncate w-full text-center text-gray-300" id="p2-name">WAITING...</span>
+                        <span id="p2-status" class="text-sm md:text-lg font-bold tracking-widest text-gray-500">-</span>
+                    </div>
+                </div>
+
+                <div class="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-4 flex items-center gap-4 md:gap-6 shadow-inner">
+                    <div class="flex flex-col flex-grow truncate">
+                        <span class="text-[10px] font-bold tracking-widest text-cyan-400 mb-1">SELECTED TRACK</span>
+                        <span id="rm-title" class="text-xl md:text-2xl font-black text-white truncate drop-shadow-md">Track Name</span>
+                        <div class="flex items-center gap-2 mt-2">
+                            <span id="rm-df" class="text-xs font-black italic px-2 py-0.5 rounded bg-red-500/20 text-red-400 shadow-inner">IN</span>
+                            <span id="rm-lv" class="font-mono font-bold text-lg drop-shadow-md">15</span>
+                        </div>
+                    </div>
+                    <div id="rm-host-hint" class="text-[10px] md:text-xs text-gray-400 font-bold text-right hidden leading-relaxed tracking-widest">ホストは<br>背景のリストで<br>曲を変更可能</div>
+                </div>
+
+                <div class="mt-auto pt-8 w-full max-w-sm">
+                    <button id="btn-ready-toggle" class="w-full py-4 border border-white/50 text-white hover:bg-white hover:text-black font-black tracking-[.5em] text-xl rounded transition-all shadow-[0_0_15px_rgba(255,255,255,.1)]">READY</button>
+                    <button id="btn-host-start" class="w-full py-4 bg-cyan-500 text-black font-black tracking-[.5em] text-xl rounded hover:bg-cyan-400 transition-all hidden shadow-[0_0_20px_rgba(6,182,212,.5)]">GAME START</button>
+                </div>
+            </div>
+
+            <input type="file" id="file" accept="audio/*,.wav,.mp3,.m4a,.ogg" class="hidden">
+        </div>
+
+        <!-- Result Screen -->
+        <div id="res-screen" class="screen hidden z-50">
+            <h2 class="text-5xl md:text-7xl font-black italic mb-2 drop-shadow-[0_0_20px_rgba(255,255,255,.5)] tracking-tighter">DATA LOGGED</h2>
+            
+            <div class="my-4 flex justify-center items-center">
+                <span id="r-rank" class="text-8xl md:text-[8rem] font-black italic glow font-serif leading-none">V</span>
+            </div>
+
+            <!-- Detailed Stats -->
+            <div class="w-full max-w-md border-y-2 border-white/10 py-4 space-y-2 mb-4 px-4 bg-black/30 backdrop-blur-sm rounded-xl">
+                <div class="flex justify-between items-end mb-2"><span class="text-xs text-gray-400 uppercase tracking-widest">Score</span><span id="r-sc" class="text-4xl md:text-5xl font-mono font-black text-white">0000000</span></div>
+                <div class="flex justify-between items-center"><span class="text-xs text-gray-400 uppercase tracking-widest">Accuracy</span><span id="r-acc" class="text-xl font-mono font-black text-white">100.00%</span></div>
+                <div class="w-full h-px bg-white/10 my-2"></div>
+                <div class="flex justify-between items-center"><span class="text-xs text-gray-400 uppercase tracking-widest">Max Combo</span><span id="r-cb" class="text-lg font-mono font-black text-white">0</span></div>
+                <div class="flex justify-between items-center"><span class="text-xs text-fde047 uppercase tracking-widest font-bold">Perfect</span><span id="r-pf" class="text-lg font-mono font-black text-fde047">0</span></div>
+                <div class="flex justify-between items-center"><span class="text-xs text-93c5fd uppercase tracking-widest font-bold">Good</span><span id="r-gd" class="text-lg font-mono font-black text-93c5fd">0</span></div>
+                <div class="flex justify-between items-center"><span class="text-xs text-ef4444 uppercase tracking-widest font-bold">Miss</span><span id="r-ms" class="text-lg font-mono font-black text-ef4444">0</span></div>
+            </div>
+
+            <!-- マルチリザルト -->
+            <div id="multi-result-box" class="hidden w-full max-w-md mb-6 border border-white/20 bg-black/50 rounded-xl p-4 text-center">
+                <div id="multi-win-lose" class="text-4xl font-black italic tracking-widest mb-3 glow">WAITING...</div>
+                <div class="flex justify-around items-center text-lg font-mono font-bold">
+                    <div class="flex flex-col items-center"><span class="text-[10px] text-gray-400 tracking-[.3em] font-sans">YOU</span><span id="r-my-sc-val" class="text-cyan-400 text-2xl">0000000</span></div>
+                    <div class="text-gray-600 italic">VS</div>
+                    <div class="flex flex-col items-center"><span class="text-[10px] text-gray-400 tracking-[.3em] font-sans">RIVAL</span><span id="r-op-sc-val" class="text-red-400 text-2xl">-------</span></div>
+                </div>
+            </div>
+            
+            <div class="flex gap-4">
+                <button id="btn-re-retry" class="text-white text-sm font-bold tracking-[.5em] border border-white/50 px-6 py-3 hover:border-white hover:bg-white/10 uppercase rounded transition-colors">Retry</button>
+                <button id="btn-re" class="text-gray-400 text-sm font-bold tracking-[.5em] border border-gray-700 px-6 py-3 hover:border-white hover:text-white hover:bg-white/5 uppercase rounded transition-colors">Return</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, onSnapshot, updateDoc, deleteDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const $ = id => document.getElementById(id), $$ = q => document.querySelectorAll(q);
+        const cvs = $('gameCanvas'), ctx = cvs.getContext('2d', {alpha:false});
+        
+        let aCtx, aSrc, mStart = 0, isPlay = false, mDur = 0, chart = [], evs = [], evIdx = 0, oscs = [], totN = 0;
+        let analyser, dataArray;
+        
+        let bgmGainNode = null, seGainNode = null, bgmVol = 1.0, seVol = 1.0;
+        let noiseBuffer = null, customTapBuffer = null, customFlickBuffer = null, customDragBuffer = null, defaultTapBuffer = null;
+
+        let userScores = {};
+        let userId = null;
+        let db = null;
+        let appId = 'default-app-id';
+        let publicRoomsRef = null;
+        let isOfflineMode = false;
+        
+        let st = { mode: 'single', sc:0, cb:0, mCb:0, pf:0, gd:0, ms:0, spd:500, hlds:[], tIdx:0, df:'in', c:'' }, tch = {}, pts = [], pW, nW;
+        let currentRoomId = null, isHost = false, roomUnsubscribe = null, opId = null, lastSyncTime = 0, isWaitingStart = false;
+
+        const showToast = (msg, isError = true) => {
+            const t = $('toast'); if(!t) return;
+            t.innerText = msg;
+            t.className = `fixed top-4 left-1/2 -translate-x-1/2 px-6 py-3 rounded-full font-bold tracking-widest z-[200] transition-all duration-300 pointer-events-none shadow-2xl ${isError ? 'bg-red-500 text-white' : 'bg-cyan-500 text-black'}`;
+            t.style.opacity = 1; t.style.transform = 'translate(-50%, 0)';
+            setTimeout(() => { t.style.opacity = 0; t.style.transform = 'translate(-50%, -1rem)'; }, 3000);
+        };
+
+        const loadLocalScores = () => {
+            try {
+                const localData = localStorage.getItem('phigros_scores');
+                if (localData) userScores = Object.assign(userScores, JSON.parse(localData));
+            } catch (e) {}
+        };
+
+        const initFirebase = async () => {
+            loadLocalScores();
+            try {
+                if (typeof window.__firebase_config === 'undefined' || !window.__firebase_config) {
+                    console.warn("Offline mode activated.");
+                    isOfflineMode = true;
+                    if ($('offline-warning')) $('offline-warning').classList.remove('hidden');
+                    return;
+                }
+
+                const firebaseConfig = JSON.parse(window.__firebase_config);
+                appId = typeof window.__app_id !== 'undefined' ? window.__app_id : 'default-app-id';
+                
+                const app = initializeApp(firebaseConfig);
+                const auth = getAuth(app);
+                db = getFirestore(app);
+                publicRoomsRef = collection(db, 'artifacts', appId, 'public', 'data', 'rooms');
+
+                let userCred;
+                if (typeof window.__initial_auth_token !== 'undefined' && window.__initial_auth_token) {
+                    userCred = await signInWithCustomToken(auth, window.__initial_auth_token);
+                } else {
+                    userCred = await signInAnonymously(auth);
+                }
+
+                if (userCred && userCred.user) {
+                    userId = userCred.user.uid;
+                    const scoresRef = collection(db, 'artifacts', appId, 'users', userId, 'scores');
+                    onSnapshot(scoresRef, (snapshot) => {
+                        snapshot.forEach(docSnap => { userScores[docSnap.id] = docSnap.data().score; });
+                        if(!$('start-screen').classList.contains('hidden')) updUI();
+                    }, (error) => { console.warn("Offline mode fallback."); });
+                }
+            } catch (e) {
+                console.warn("Offline mode activated due to network error:", e);
+                isOfflineMode = true;
+                if ($('offline-warning')) $('offline-warning').classList.remove('hidden');
+                if(!$('start-screen').classList.contains('hidden')) updUI();
+            }
+        };
+        initFirebase();
+
+        const initAudio = () => {
+            if (!aCtx) {
+                aCtx = new (window.AudioContext || window.webkitAudioContext)();
+                bgmGainNode = aCtx.createGain(); seGainNode = aCtx.createGain();
+                analyser = aCtx.createAnalyser(); analyser.fftSize = 128; dataArray = new Uint8Array(analyser.frequencyBinCount);
+                bgmGainNode.connect(analyser); analyser.connect(aCtx.destination); seGainNode.connect(aCtx.destination);
+                bgmGainNode.gain.value = bgmVol; seGainNode.gain.value = seVol;
+
+                const bufferSize = aCtx.sampleRate * 0.5; noiseBuffer = aCtx.createBuffer(1, bufferSize, aCtx.sampleRate);
+                const output = noiseBuffer.getChannelData(0); for (let i = 0; i < bufferSize; i++) output[i] = Math.random() * 2 - 1;
+
+                const tapSrcEl = document.getElementById('default-tap-src');
+                if (tapSrcEl && tapSrcEl.src && !tapSrcEl.src.endsWith(window.location.pathname)) {
+                    fetch(tapSrcEl.src).then(r => { if(r.ok) return r.arrayBuffer(); throw new Error(); })
+                        .then(ab => aCtx.decodeAudioData(ab)).then(ab => { defaultTapBuffer = ab; }).catch(e=>{});
+                }
+            }
+            if (aCtx.state === 'suspended') aCtx.resume();
+        };
+
+        const saveScore = (trackId, diff, score) => {
+            const docId = `${trackId}_${diff}`;
+            if (score > (userScores[docId] || 0)) {
+                userScores[docId] = score; 
+                try { localStorage.setItem('phigros_scores', JSON.stringify(userScores)); } catch(e) {}
+                if (db && userId && !isOfflineMode) {
+                    setDoc(doc(db, 'artifacts', appId, 'users', userId, 'scores', docId), { score: score, trackId, diff, timestamp: Date.now() }).catch(e=>{});
+                }
+            }
+        };
+
+        const getRankInfo = (score) => {
+            if(score >= 1000000) return { r: 'Φ', c: '#fde047' }; if(score >= 960000) return { r: 'V', c: '#38bdf8' }; 
+            if(score >= 920000) return { r: 'S', c: '#f472b6' }; if(score >= 880000) return { r: 'A', c: '#4ade80' }; 
+            if(score >= 820000) return { r: 'B', c: '#60a5fa' }; if(score >= 700000) return { r: 'C', c: '#9ca3af' }; return { r: 'F', c: '#ef4444' }; 
+        };
+        
+        const trs = [
+            {id:'c4', t:'望影の方舟Six', a:'System', bpm:160, c:'#06b6d4', lv:{ez:'3',hd:'7',in:'12'}},
+            {id:'c5', t:'Spasmodic', a:'System', bpm:160, c:'#f472b6', lv:{ez:'5',hd:'10',in:'15'}},
+            {id:'c6', t:'方舟の蜃気楼', a:'System', bpm:140, c:'#fb923c', lv:{ez:'4',hd:'8',in:'14'}},
+            {id:'c8', t:'朔月の汐', a:'System', bpm:170, c:'#60a5fa', lv:{ez:'5',hd:'9',in:'14'}},
+            {id:'t_tap', t:'TEST: TAP', a:'System', bpm:120, c:'#4ade80', lv:{ez:'1',hd:'1',in:'1'}},
+            {id:'t_hld', t:'TEST: HOLD', a:'System', bpm:120, c:'#a855f7', lv:{ez:'1',hd:'1',in:'1'}},
+            {id:'t_flk', t:'TEST: FLICK', a:'System', bpm:120, c:'#f43f5e', lv:{ez:'1',hd:'1',in:'1'}},
+            {id:'t_drg', t:'TEST: DRAG', a:'System', bpm:120, c:'#fde047', lv:{ez:'1',hd:'1',in:'1'}},
+            {id:'t_gim', t:'TEST: GIMMICK', a:'System', bpm:120, c:'#d946ef', lv:{ez:'1',hd:'5',in:'15'}}
+        ];
+        const cfg = {
+            c4: {c:'#06b6d4', f:110, s:[1,1.25,1.5], r:.5, tp:'triangle', bpm:160},
+            c5: {c:'#f472b6', f:174.6, s:[1,1.125,1.5], r:.25, tp:'sawtooth', bpm:160},
+            c6: {c:'#fb923c', f:130.8, s:[1,1.2,1.5], r:.375, tp:'square', bpm:140},
+            c8: {c:'#60a5fa', f:82.4, s:[1,1.5,2], r:.75, tp:'sine', bpm:170},
+            t_tap: {c:'#4ade80', f:220, s:[1], r:.5, tp:'sine', bpm:120, only:'tap'},
+            t_hld: {c:'#a855f7', f:220, s:[1], r:.5, tp:'sine', bpm:120, only:'hold'},
+            t_flk: {c:'#f43f5e', f:220, s:[1], r:.5, tp:'sine', bpm:120, only:'flick'},
+            t_drg: {c:'#fde047', f:220, s:[1], r:.5, tp:'sine', bpm:120, only:'drag'},
+            t_gim: {c:'#d946ef', f:220, s:[1], r:.25, tp:'sine', bpm:120} 
+        };
+        st.c = trs[0].c;
+
+        const cSz = 200, tCv = document.createElement('canvas'), fCv = document.createElement('canvas'), dCv = document.createElement('canvas');
+        tCv.width = fCv.width = dCv.width = tCv.height = fCv.height = dCv.height = cSz;
+
+        const setCvs = (c, color, type) => {
+            const x = c.getContext('2d'), w=160, h=18, p=12; x.clearRect(0,0,cSz,cSz); x.translate(cSz/2, cSz/2);
+            if(type === 'flick') {
+                const barW = w - 30, barH = h, tip = 8, gap = 8;
+                x.fillStyle = '#fde047'; x.strokeStyle = '#ffffff'; x.lineWidth = 3;
+                x.beginPath(); x.moveTo(-barW/2, 0); x.lineTo(-barW/2 + tip, -barH/2); x.lineTo(barW/2 - tip, -barH/2); x.lineTo(barW/2, 0); x.lineTo(barW/2 - tip, barH/2); x.lineTo(-barW/2 + tip, barH/2); x.closePath(); x.fill(); x.stroke();
+                const drawArrow = (offsetX, dir) => { x.beginPath(); x.moveTo(offsetX + dir * tip, -barH/2); x.lineTo(offsetX, 0); x.lineTo(offsetX + dir * tip, barH/2); x.stroke(); };
+                drawArrow(-barW/2 - gap, -1); drawArrow(-barW/2 - gap * 2, -1); drawArrow(barW/2 + gap, 1); drawArrow(barW/2 + gap * 2, 1);
+            } else if (type === 'drag') {
+                const barW = w - 30, tip = 10;
+                x.fillStyle = '#ffffff'; x.beginPath(); x.moveTo(-barW/2, 0); x.lineTo(-barW/2 + tip, -h/2); x.lineTo(barW/2 - tip, -h/2); x.lineTo(barW/2, 0); x.lineTo(barW/2 - tip, h/2); x.lineTo(-barW/2 + tip, h/2); x.closePath(); x.fill();
+                x.fillStyle = '#fde047'; const mX = 4, mY = 3; x.beginPath(); x.moveTo(-barW/2 + mX, 0); x.lineTo(-barW/2 + tip + 1, -h/2 + mY); x.lineTo(barW/2 - tip - 1, -h/2 + mY); x.lineTo(barW/2 - mX, 0); x.lineTo(barW/2 - tip - 1, h/2 - mY); x.lineTo(-barW/2 + tip + 1, h/2 - mY); x.closePath(); x.fill();
+                x.lineWidth = 4; x.strokeStyle = '#ffffff'; x.lineCap = 'round'; x.lineJoin = 'round'; const gap = barW/2 + 8, aw = 6;
+                x.beginPath(); x.moveTo(-gap + aw, -h/2 + 2); x.lineTo(-gap, 0); x.lineTo(-gap + aw, h/2 - 2); x.stroke();
+                x.beginPath(); x.moveTo(gap - aw, -h/2 + 2); x.lineTo(gap, 0); x.lineTo(gap - aw, h/2 - 2); x.stroke();
+            } else {
+                x.fillStyle = color; x.strokeStyle = '#fff'; x.lineWidth=4;
+                x.beginPath(); x.moveTo(-w/2+p,-h/2); x.lineTo(w/2-p,-h/2); x.lineTo(w/2,0); x.lineTo(w/2-p,h/2); x.lineTo(-w/2+p,h/2); x.lineTo(-w/2,0); x.closePath(); x.stroke();
+                const iw=w-6, ih=h-6, ip=p-3; x.beginPath(); x.moveTo(-iw/2+ip,-ih/2); x.lineTo(iw/2-ip,-ih/2); x.lineTo(iw/2,0); x.lineTo(iw/2-ip,ih/2); x.lineTo(-iw/2+ip,ih/2); x.lineTo(-iw/2,0); x.fill();
+                [-4,-12].forEach(o=>{ x.beginPath(); x.moveTo(-w/2+o,-h/2); x.lineTo(-w/2+o-p+3,0); x.lineTo(-w/2+o,h/2); x.stroke(); }); [4,12].forEach(o=>{ x.beginPath(); x.moveTo(w/2+o,-h/2); x.lineTo(w/2+o+p-3,0); x.lineTo(w/2+o,h/2); x.stroke(); });
+            }
+            x.resetTransform();
+        };
+
+        const drawN = (cx, img, x, y, w, d) => { const sz = cSz*(w/200); if(d===-1) { cx.save(); cx.translate(x,y); cx.scale(1,-1); cx.drawImage(img,-sz/2,-sz/2,sz,sz); cx.restore(); } else cx.drawImage(img,x-sz/2,y-sz/2,sz,sz); };
+
+        const playHitSound = (type) => {
+            if(!aCtx || aCtx.state === 'suspended' || !seGainNode) return;
+            const now = aCtx.currentTime;
+            if (type === 'flick' && customFlickBuffer) { const src = aCtx.createBufferSource(); src.buffer = customFlickBuffer; src.connect(seGainNode); src.start(now); return; } 
+            else if (type === 'drag') {
+                if (customDragBuffer) { const src = aCtx.createBufferSource(); src.buffer = customDragBuffer; src.connect(seGainNode); src.start(now); return; }
+                const osc = aCtx.createOscillator(), gain = aCtx.createGain(); osc.type = 'sine'; osc.frequency.setValueAtTime(2000, now); osc.frequency.exponentialRampToValueAtTime(800, now + 0.015); osc.connect(gain); gain.connect(seGainNode); gain.gain.setValueAtTime(0.5, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.015); osc.start(now); osc.stop(now + 0.02); return;
+            } else if (type === 'tap' || type === 'hold') {
+                if (customTapBuffer) { const src = aCtx.createBufferSource(); src.buffer = customTapBuffer; src.connect(seGainNode); src.start(now); return; } 
+                else if (defaultTapBuffer) { const src = aCtx.createBufferSource(); src.buffer = defaultTapBuffer; src.connect(seGainNode); src.start(now); return; }
+            }
+            
+            if(type === 'flick') {
+                if (noiseBuffer) { const nSrc = aCtx.createBufferSource(); nSrc.buffer = noiseBuffer; const nFil = aCtx.createBiquadFilter(); nFil.type = 'highpass'; nFil.frequency.value = 5000; const nGain = aCtx.createGain(); nGain.gain.setValueAtTime(0.5, now); nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1); nSrc.connect(nFil); nFil.connect(nGain); nGain.connect(seGainNode); nSrc.start(now); nSrc.stop(now + 0.1); }
+                [4200, 5800, 6500, 8100].forEach(f => { const osc = aCtx.createOscillator(), gain = aCtx.createGain(); osc.type = 'sine'; osc.frequency.value = f; osc.connect(gain); gain.connect(seGainNode); gain.gain.setValueAtTime(0.1, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12); osc.start(now); osc.stop(now + 0.12); });
+            } else {
+                const osc = aCtx.createOscillator(), gain = aCtx.createGain(); osc.type = 'sine'; osc.frequency.setValueAtTime(1500, now); osc.frequency.exponentialRampToValueAtTime(300, now + 0.02); osc.connect(gain); gain.connect(seGainNode); gain.gain.setValueAtTime(0.8, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.02); osc.start(now); osc.stop(now + 0.03);
+                if (noiseBuffer) { const nSrc = aCtx.createBufferSource(); nSrc.buffer = noiseBuffer; const nFil = aCtx.createBiquadFilter(); nFil.type = 'bandpass'; nFil.frequency.value = 1000; nFil.Q.value = 0.5; const nGain = aCtx.createGain(); nGain.gain.setValueAtTime(0.4, now); nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.015); nSrc.connect(nFil); nFil.connect(nGain); nGain.connect(seGainNode); nSrc.start(now); nSrc.stop(now + 0.02); }
+            }
+        };
+
+        const rsz = () => { cvs.width=window.innerWidth; cvs.height=window.innerHeight; pW=Math.min(cvs.width*.9,800); nW=Math.min(cvs.width/5,140); };
+        window.addEventListener('resize', rsz); rsz();
+
+        const updUI = () => {
+            const t = trs[st.tIdx];
+            st.c = t.c;
+            
+            $('list').innerHTML = trs.map((x,i) => `<div id="tk-${i}" class="p-3 rounded-xl cursor-pointer transition-all shrink-0 ${i===st.tIdx ? 'text-white' : 'text-gray-400'}" style="${i===st.tIdx ? `background:rgba(255,255,255,.15);box-shadow:inset 4px 0 0 ${x.c}` : ''}"><div class="font-bold truncate">${x.t}</div><div class="text-[10px]">${x.a}</div></div>`).join('');
+            trs.forEach((x, i) => { const el = $(`tk-${i}`); if(el) el.onclick = () => { st.tIdx = i; updUI(); }; });
+
+            $('tr-title').innerText = t.t; 
+            $('tr-art').innerText = t.a;
+            $('jk-box').style.borderColor = t.c; $('sel-bg').style.background = `radial-gradient(circle at 50% 30%,${t.c}33 0%,#000 70%)`;
+            $('tr-title').style.color = t.c; $('jk-grad').style.background = `linear-gradient(135deg,${t.c}CC,#000)`;
+            $('jk-title').style.display = t.image ? 'none' : 'block'; $('jk-title').innerText = t.t.replace(' ','\n');
+            
+            const isCustom = cfg[t.id] && cfg[t.id].isCustom;
+            $('c-set').style.display = isCustom ? 'flex' : 'none';
+            if (isCustom) {
+                $('c-bpm').value = cfg[t.id].bpm;
+                $('c-off').value = cfg[t.id].o;
+            }
+
+            $('df-lv').innerText = t.lv[st.df]; $('df-name').innerText = st.df.toUpperCase();
+            $('df-name').style.color = {ez:'#4ade80',hd:'#60a5fa',in:'#f87171'}[st.df];
+            $$('.diff-tab').forEach(e => { e.className = `diff-tab text-xs px-4 py-1 ${e.dataset.d===st.df?'active-'+st.df:''}`; });
+
+            const docId = `${t.id}_${st.df}`;
+            const highscore = userScores[docId] || 0;
+            const rankInfo = getRankInfo(highscore);
+            $('tr-highscore').innerHTML = highscore > 0 ? `HIGH SCORE: ${Math.floor(highscore).toString().padStart(7, '0')} <span style="color:${rankInfo.c}" class="ml-2 italic font-serif glow text-lg">${rankInfo.r}</span>` : `HIGH SCORE: 0000000`;
+
+            if (st.mode === 'multi' && isHost && currentRoomId) {
+                if (isCustom) { showToast("マルチプレイではカスタム曲は選択できません。", true); st.tIdx = 0; updUI(); return; }
+                if (db && !isOfflineMode) { updateDoc(doc(publicRoomsRef, currentRoomId), { trackId: t.id, diff: st.df, [`players.${userId}.ready`]: false }).catch(e=>{}); }
+            }
+            if (currentRoomId) {
+                $('rm-title').innerText = t.t; $('rm-lv').innerText = t.lv[st.df]; $('rm-df').innerText = st.df.toUpperCase();
+                $('rm-df').style.color = {ez:'#4ade80',hd:'#60a5fa',in:'#f87171'}[st.df];
+            }
+        };
+
+        const updateTabs = (mode) => {
+            st.mode = mode;
+            ['single', 'multi'].forEach(m => {
+                let isA = m === mode;
+                $(`tab-${m}`).className = isA ? "text-2xl font-black tracking-widest italic drop-shadow-md text-white cursor-pointer transition-colors" : "text-xl font-bold tracking-widest italic drop-shadow-md text-gray-500 cursor-pointer transition-colors hover:text-gray-300";
+            });
+            
+            if (mode === 'single') {
+                $('details-area').classList.remove('opacity-0', 'pointer-events-none');
+                $('multi-lobby-area').classList.add('hidden'); $('multi-room-area').classList.add('hidden');
+                $('list').style.pointerEvents = 'auto'; $('list').style.opacity = '1';
+                $('btn-re-retry').classList.remove('hidden');
+            } else if (mode === 'multi') {
+                $('details-area').classList.add('opacity-0', 'pointer-events-none');
+                if (currentRoomId) {
+                    $('multi-room-area').classList.remove('hidden');
+                    $('list').style.pointerEvents = isHost ? 'auto' : 'none'; $('list').style.opacity = isHost ? '1' : '0.3';
+                } else {
+                    $('multi-lobby-area').classList.remove('hidden');
+                    $('list').style.pointerEvents = 'none'; $('list').style.opacity = '0.3';
+                }
+                $('btn-re-retry').classList.add('hidden');
+            }
+        };
+
+        $('tab-single').onclick = () => updateTabs('single');
+        $('tab-multi').onclick = () => updateTabs('multi');
+
+        $('btn-fullscreen').onclick = () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(e => showToast("全画面表示に失敗しました", true));
+                $('btn-fullscreen').innerText = "🔲 元に戻す";
+            } else {
+                if (document.exitFullscreen) document.exitFullscreen();
+                $('btn-fullscreen').innerText = "🔲 全画面";
+            }
+        };
+
+        const leaveRoomLocal = async () => {
+            if(roomUnsubscribe) roomUnsubscribe();
+            if(currentRoomId && db && !isOfflineMode) {
+                if(isHost) deleteDoc(doc(publicRoomsRef, currentRoomId)).catch(e=>{});
+                else updateDoc(doc(publicRoomsRef, currentRoomId), { guest: null }).catch(e=>{});
+            }
+            currentRoomId = null; isHost = false; opId = null; isWaitingStart = false;
+            $('multi-room-area').classList.add('hidden');
+            if(st.mode === 'multi') $('multi-lobby-area').classList.remove('hidden');
+            $('opponent-info').classList.add('hidden');
+            if(st.mode === 'multi') { $('list').style.pointerEvents = 'none'; $('list').style.opacity = '0.3'; }
+        };
+
+        const listenRoom = () => {
+            if(roomUnsubscribe) roomUnsubscribe();
+            if(!db || isOfflineMode) return;
+            roomUnsubscribe = onSnapshot(doc(publicRoomsRef, currentRoomId), (snapshot) => {
+                if (!snapshot.exists()) { showToast("ルームが解散されました。"); leaveRoomLocal(); return; }
+                const data = snapshot.data();
+                const me = data.players[userId]; opId = (data.host === userId) ? data.guest : data.host; const op = opId ? data.players[opId] : null;
+                
+                $('p1-status').innerText = me.ready ? "READY" : "NOT READY";
+                $('p1-status').className = me.ready ? "text-sm md:text-lg font-bold tracking-widest text-cyan-400" : "text-sm md:text-lg font-bold tracking-widest text-red-400";
+                
+                if (op) {
+                    $('p2-name').innerText = (data.host === opId) ? "HOST" : "GUEST";
+                    $('p2-name').classList.remove('text-gray-300'); $('p2-name').classList.add('text-white');
+                    $('p2-status').innerText = op.ready ? "READY" : "NOT READY";
+                    $('p2-status').className = op.ready ? "text-sm md:text-lg font-bold tracking-widest text-cyan-400" : "text-sm md:text-lg font-bold tracking-widest text-gray-400";
+                    if (data.status === 'playing') $('op-score').innerText = Math.floor(op.score).toString().padStart(7,'0');
+                } else {
+                    $('p2-name').innerText = "WAITING..."; $('p2-name').classList.add('text-gray-300'); $('p2-name').classList.remove('text-white');
+                    $('p2-status').innerText = "-"; $('p2-status').className = "text-sm md:text-lg font-bold tracking-widest text-gray-500";
+                }
+                
+                if (!isHost && data.status === 'waiting') {
+                    const tIdx = trs.findIndex(x => x.id === data.trackId);
+                    if (tIdx !== -1 && (st.tIdx !== tIdx || st.df !== data.diff)) { st.tIdx = tIdx; st.df = data.diff; updUI(); }
+                }
+                
+                if (isHost && data.status === 'waiting') {
+                    if (me.ready && op && op.ready) { $('btn-ready-toggle').classList.add('hidden'); $('btn-host-start').classList.remove('hidden'); } 
+                    else { $('btn-ready-toggle').classList.remove('hidden'); $('btn-host-start').classList.add('hidden'); }
+                }
+                
+                if (data.status === 'playing' && data.startTime && !isPlay && !isWaitingStart) {
+                    isWaitingStart = true; const delay = data.startTime - Date.now();
+                    $('multi-room-area').classList.add('hidden');
+                    if (delay > 0) { $('loading').classList.remove('hidden'); $('load-text').innerText = "SYNCING START..."; setTimeout(() => { $('loading').classList.add('hidden'); startGame(); }, delay); } 
+                    else { startGame(); }
+                }
+
+                if (data.status === 'finished' || (me && me.status === 'finished' && op && op.status === 'finished')) {
+                    if (isHost && data.status !== 'finished') updateDoc(doc(publicRoomsRef, currentRoomId), { status: 'finished' }).catch(e=>{});
+                    if (op && op.status === 'finished' && !isPlay) {
+                        $('r-op-sc-val').innerText = Math.floor(op.score).toString().padStart(7,'0');
+                        if (me.score > op.score) { $('multi-win-lose').innerText = "YOU WIN!"; $('multi-win-lose').style.color = "#fde047"; } 
+                        else if (me.score < op.score) { $('multi-win-lose').innerText = "YOU LOSE..."; $('multi-win-lose').style.color = "#9ca3af"; } 
+                        else { $('multi-win-lose').innerText = "DRAW"; $('multi-win-lose').style.color = "#ffffff"; }
+                    }
+                }
+            }, (err) => { console.warn(err); });
+        };
+
+        const enterRoomUI = () => {
+            $('multi-lobby-area').classList.add('hidden'); $('multi-room-area').classList.remove('hidden');
+            $('display-room-id').innerText = currentRoomId; $('rm-host-hint').style.display = isHost ? 'block' : 'none';
+            $('list').style.pointerEvents = isHost ? 'auto' : 'none'; $('list').style.opacity = isHost ? '1' : '0.3';
+            $('btn-ready-toggle').classList.remove('hidden'); $('btn-host-start').classList.add('hidden');
+            updUI();
+        };
+
+        $('btn-create-room').onclick = async () => {
+            if(isOfflineMode || !db || !userId) { showToast("通信エラー（ダウンロード版はマルチ不可）", true); return; }
+            if(cfg[trs[st.tIdx].id] && cfg[trs[st.tIdx].id].isCustom) { showToast("カスタム曲ではルームを作成できません", true); return; }
+            currentRoomId = Math.floor(1000 + Math.random() * 9000).toString(); isHost = true;
+            try {
+                await setDoc(doc(publicRoomsRef, currentRoomId), { host: userId, guest: null, status: 'waiting', trackId: trs[st.tIdx].id, diff: st.df, players: { [userId]: { score: 0, combo: 0, ready: false, status: 'waiting' } } });
+                enterRoomUI(); listenRoom(); showToast("ルームを作成しました", false);
+            } catch (e) {
+                showToast("通信エラーが発生しました", true);
+            }
+        };
+
+        $('btn-join-room').onclick = async () => {
+            if(isOfflineMode || !db || !userId) { showToast("通信エラー（ダウンロード版はマルチ不可）", true); return; }
+            const id = $('input-room-id').value.trim().toUpperCase(); if(id.length !== 4) return;
+            const roomRef = doc(publicRoomsRef, id);
+            try {
+                const docSnap = await getDoc(roomRef);
+                if (docSnap.exists() && docSnap.data().status === 'waiting' && !docSnap.data().guest) {
+                    currentRoomId = id; isHost = false;
+                    await updateDoc(roomRef, { guest: userId, [`players.${userId}`]: { score: 0, combo: 0, ready: false, status: 'waiting' } });
+                    enterRoomUI(); listenRoom(); showToast("ルームに参加しました", false);
+                } else { showToast("ルームが見つからないか、既に満室です", true); }
+            } catch(e) { showToast("通信エラーが発生しました", true); }
+        };
+
+        $('btn-leave-room').onclick = leaveRoomLocal;
+
+        $('btn-ready-toggle').onclick = () => {
+            if (!currentRoomId || !db || isOfflineMode) return;
+            const roomRef = doc(publicRoomsRef, currentRoomId);
+            getDoc(roomRef).then(docSnap => { if(docSnap.exists()){ updateDoc(roomRef, { [`players.${userId}.ready`]: !docSnap.data().players[userId].ready }).catch(e=>{}); } }).catch(e=>{});
+        };
+
+        $('btn-host-start').onclick = () => {
+            if (!currentRoomId || !isHost || !db || isOfflineMode) return;
+            updateDoc(doc(publicRoomsRef, currentRoomId), { status: 'playing', startTime: Date.now() + 4000 }).catch(e=>{});
+        };
+
+        $('btn-settings').onclick = () => { $('settings-screen').classList.remove('hidden'); };
+        $('btn-close-settings').onclick = () => { $('settings-screen').classList.add('hidden'); };
+        $('bgm-vol-slider').oninput = e => { bgmVol = e.target.value / 100; $('bgm-vol-val').innerText = e.target.value + '%'; if(bgmGainNode) bgmGainNode.gain.value = bgmVol; };
+        $('se-vol-slider').oninput = e => { seVol = e.target.value / 100; $('se-vol-val').innerText = e.target.value + '%'; if(seGainNode) seGainNode.gain.value = seVol; };
+
+        $('c-bpm').oninput = e => { const t = trs[st.tIdx]; if(cfg[t.id] && cfg[t.id].isCustom) cfg[t.id].bpm = parseFloat(e.target.value) || 140; };
+        $('c-off').oninput = e => { const t = trs[st.tIdx]; if(cfg[t.id] && cfg[t.id].isCustom) cfg[t.id].o = parseFloat(e.target.value) || 0; };
+
+        ['tap','flk','drg'].forEach(ty => {
+            $(`btn-${ty}-sel`).onclick = () => $(`${ty}-file`).click();
+            $(`${ty}-file`).onchange = e => {
+                const f = e.target.files[0]; if(!f) return; initAudio(); const r = new FileReader();
+                r.onload = async ev => {
+                    try { 
+                        let b = await aCtx.decodeAudioData(ev.target.result); 
+                        if(ty==='tap') customTapBuffer = b; else if(ty==='flk') customFlickBuffer = b; else customDragBuffer = b;
+                        $(`btn-${ty}-sel`).innerText = "LOADED"; $(`btn-${ty}-sel`).classList.replace('bg-white/5', 'bg-cyan-500/20'); $(`btn-${ty}-sel`).classList.add('text-cyan-400', 'border-cyan-400'); 
+                    } catch(err){ showToast("音声の読み込みに失敗しました", true); }
+                }; r.readAsArrayBuffer(f); e.target.value='';
+            };
+        });
+
+        $('title-screen').onclick = () => { initAudio(); $('title-screen').classList.add('hidden'); $('start-screen').classList.remove('hidden'); updUI(); };
+        $$('.diff-tab').forEach(e => e.onclick = () => { st.df = e.dataset.d; updUI(); });
+        $('speed').oninput = e => $('sp-val').innerText = parseFloat(e.target.value).toFixed(1);
+        
+        $('btn-file-sel').onclick = () => $('file').click();
+        $('file').onchange = e => {
+            const f = e.target.files[0]; if(!f) return; initAudio();
+            $('loading').classList.remove('hidden'); $('load-text').innerText = "DECODING...";
+            const r = new FileReader();
+            r.onload = async ev => {
+                try { 
+                    const buffer = await aCtx.decodeAudioData(ev.target.result); 
+                    const newId = 'cus_' + Date.now(); const trackName = f.name.replace(/\.[^/.]+$/, "");
+                    trs.push({ id: newId, t: trackName, a: 'Local File', bpm: 'AUTO', c: '#a8a29e', lv:{ez:'?',hd:'?',in:'?'} });
+                    cfg[newId] = { c: '#a8a29e', f: 110, s: [1,1.25,1.5], r: 0.25, tp: 'sine', bpm: 140, o: 0, isCustom: true, buffer: buffer };
+                    st.tIdx = trs.length - 1; updUI(); 
+                } catch(err){ showToast("楽曲の読み込みに失敗しました", true); } finally {$('loading').classList.add('hidden');}
+            }; r.readAsArrayBuffer(f); e.target.value='';
+        };
+
+        const genC = (c, d) => {
+            let ch=[], t=c.o||0, ls=[-0.6,-0.2,0.2,0.6], rM=st.df==='ez'?4:st.df==='hd'?2:1.25, rh=c.r*rM;
+            while(t<d-2) {
+                let l1 = ls[Math.floor(Math.random()*ls.length)];
+                let ty1 = 'tap';
+                if(!c.only) { let r = Math.random(); let tp = st.df==='ez'?.05:st.df==='hd'?.1:.12; if (r < tp) ty1 = 'flick'; else if (r < tp*2) ty1 = 'hold'; else if (r < tp*2 + 0.15) ty1 = 'drag'; } 
+                else { ty1 = c.only; }
+                if(ty1==='hold') { ch.push({time:t,type:'hold',x:l1,duration:rh*2,isHit:false,isMissed:false}); t+=rh*3; } 
+                else { 
+                    ch.push({time:t,type:ty1,x:l1,direction:l1<0?-1:1,isHit:false,isMissed:false}); 
+                    if (!c.only && st.df !== 'ez' && Math.random() < (st.df === 'in' ? 0.3 : 0.1)) {
+                        let ls2 = ls.filter(x => x !== l1); let l2 = ls2[Math.floor(Math.random()*ls2.length)];
+                        ch.push({time:t, type:ty1==='drag'?'drag':'tap', x:l2, direction:l2<0?-1:1, isHit:false, isMissed:false});
+                    } t+=rh; 
+                }
+            } return ch;
+        };
+
+        const genE = (id, d, bpm, isCustom) => {
+            let e=[{t:0, x:0, y:.8, a:0}]; 
+            if (id === 't_gim') return [ {t:0, x:0, y:0.8, a:0}, {t:2, x:0, y:0.8, a:0}, {t:3, x:0, y:0.4, a:0}, {t:4, x:0, y:0.4, a:0}, {t:5, x:0, y:0.4, a:Math.PI}, {t:6, x:0, y:0.4, a:Math.PI}, {t:7, x:0.3, y:0.5, a:Math.PI + Math.PI/4}, {t:8, x:-0.3, y:0.5, a:Math.PI - Math.PI/4}, {t:9, x:0, y:0.8, a:Math.PI*2}, {t:11, x:0, y:0.8, a:Math.PI*2}, {t:13, x:0, y:0.5, a:Math.PI*4}, {t:d, x:0, y:0.5, a:Math.PI*4} ];
+            if(isCustom && $('gimmick-toggle').checked) {
+                let s = 60/bpm, ch = [{t:0, x:0, y:0.8, a:0}], t = 8*s;
+                while(t < d - 4*s) {
+                    let r = Math.random();
+                    if(r < 0.2) ch.push({t: t, x: 0, y: 0.2, a: 0}); else if(r < 0.4) ch.push({t: t, x: 0, y: 0.5, a: Math.PI}); else if(r < 0.6) ch.push({t: t, x: 0.3, y: 0.5, a: -Math.PI/6}); else if(r < 0.8) ch.push({t: t, x: -0.3, y: 0.5, a: Math.PI/6}); else ch.push({t: t, x: 0, y: 0.8, a: 0});
+                    ch.push({t: t + 4*s, x: ch[ch.length-1].x, y: ch[ch.length-1].y, a: ch[ch.length-1].a}); t += 8*s;
+                } ch.push({t:d, x:0, y:.8, a:0}); return ch;
+            }
+            if(isCustom||id==='c4'||id==='c6'||id==='c8'||id.startsWith('t_')) { e.push({t:d,x:0,y:.8,a:0}); return e; }
+            let s=60/bpm; return [...e,{t:16*s,x:0,y:.5,a:Math.PI/4},{t:32*s,x:0,y:.5,a:-Math.PI/4},{t:48*s,x:0,y:.8,a:0},{t:d,x:0,y:.8,a:0}];
+        };
+
+        const getLS = t => {
+            if(!evs.length) return {x:0, y:.8, a:0};
+            while(evIdx<evs.length-2 && t>=evs[evIdx+1].t) evIdx++;
+            let c=evs[evIdx], n=evs[evIdx+1]||c;
+            if(t>=n.t) return {x:n.x||0, y:n.y, a:n.a}; if(t<=c.t) return {x:c.x||0, y:c.y, a:c.a};
+            let pr=(t-c.t)/(n.t-c.t), es=pr<.5?4*pr*pr*pr:1-Math.pow(-2*pr+2,3)/2;
+            return { x: (c.x||0) + ((n.x||0)-(c.x||0))*es, y: c.y + (n.y-c.y)*es, a: c.a + (n.a-c.a)*es };
+        };
+
+        const hit = (x, ty, id) => {
+            if(!isPlay) return; let t=aCtx.currentTime-mStart, bN=null, mD=.18;
+            for(let n of chart) {
+                if(n.isHit || Math.abs(n.x-x)>.3) continue;
+                let d = Math.abs(n.time-t); if(d>mD) continue;
+                if( ((ty==='start'||ty==='key') && (n.type==='tap'||n.type==='hold')) || (n.type==='flick' && (ty==='move'||ty==='key')) || (n.type==='drag' && (ty==='start'||ty==='move'||ty==='hold'||ty==='key')) ) { bN=n; mD=d; }
+            }
+            if(bN) {
+                bN.isHit=true; 
+                let j = (bN.type==='flick' || bN.type==='drag') ? 'PERFECT' : (mD<.08 ? 'PERFECT' : 'GOOD');
+                playHitSound(bN.type);
+                if(j!=='MISS'&&bN.type==='hold') { bN.touchId=id; bN.judg=j; st.hlds.push(bN); }
+                reg(j, bN.x);
+            }
+        };
+
+        const checkDrag = () => {
+            if(!isPlay) return; let t=aCtx.currentTime-mStart;
+            for (let id in tch) {
+                let ls=getLS(t);
+                let dx = tch[id].rx - (cvs.width/2 + (ls.x||0)*cvs.width);
+                let dy = tch[id].ry - cvs.height * ls.y;
+                let nx = (dx*Math.cos(-ls.a)-dy*Math.sin(-ls.a))/(pW/2);
+                tch[id].x = nx; 
+                for(let n of chart) {
+                    if(n.type === 'drag' && !n.isHit && Math.abs(n.time - t) < 0.1) {
+                        if(Math.abs(n.x - nx) <= 0.3) { n.isHit = true; playHitSound('drag'); reg('PERFECT', n.x); }
+                    }
+                }
+            }
+        };
+
+        const evH = (e, ty) => {
+            e.preventDefault();
+            for(let t of e.changedTouches) {
+                let localX = t.clientX; let localY = t.clientY;
+
+                if(ty==='end') {
+                    for(let j=st.hlds.length-1;j>=0;j--){ let h=st.hlds[j]; if(h.touchId===t.identifier){ if(aCtx.currentTime-mStart<h.time+h.duration-.1) { reg('MISS',h.x); h.isMissed=true; } st.hlds.splice(j,1); } }
+                    delete tch[t.identifier]; continue;
+                }
+                
+                let ls=getLS(aCtx.currentTime-mStart); 
+                let dx=localX-(cvs.width/2 + (ls.x||0)*cvs.width); let dy=localY-cvs.height*ls.y;
+                let nx=(dx*Math.cos(-ls.a)-dy*Math.sin(-ls.a))/(pW/2);
+                
+                if(ty==='start') { tch[t.identifier]={x:nx, rx:localX, ry:localY}; hit(nx, 'start', t.identifier); }
+                else if(ty==='move' && tch[t.identifier]) { 
+                    let dist = Math.hypot(localX - tch[t.identifier].rx, localY - tch[t.identifier].ry);
+                    tch[t.identifier].x = nx; 
+                    if(dist > 20) { hit(nx, 'move', t.identifier); tch[t.identifier].rx = localX; tch[t.identifier].ry = localY; }
+                }
+            }
+        };
+        ['touchstart','touchmove','touchend'].forEach(x=>cvs.addEventListener(x,e=>evH(e,x.replace('touch','')), {passive:false}));
+
+        const kM={'d':-.6,'f':-.2,'j':.2,'k':.6}; let aK={};
+        window.addEventListener('keydown', e=>{if(kM[e.key]!=null&&!aK[e.key]){aK[e.key]=true;hit(kM[e.key],'key','k_'+e.key);}});
+        window.addEventListener('keyup', e=>{if(kM[e.key]!=null){aK[e.key]=false;for(let j=st.hlds.length-1;j>=0;j--){let h=st.hlds[j];if(h.touchId==='k_'+e.key){if(aCtx.currentTime-mStart<h.time+h.duration-.1){ reg('MISS',h.x); h.isMissed=true; } st.hlds.splice(j,1);}}}});
+
+        const reg = (j, x) => {
+            let jd = $('judgment-display');
+            if (jd) {
+                jd.innerText = j; 
+                jd.className = 'judg-text absolute top-[25%] left-1/2 -translate-x-1/2 ' + j.toLowerCase(); 
+                jd.style.opacity = 1; jd.style.transform = 'translateX(-50%) scale(1.2)';
+                setTimeout(()=> { if(jd) { jd.style.transform = 'translateX(-50%) scale(1)'; jd.style.opacity = 0; } }, 300);
+            }
+
+            if(j==='MISS') { st.cb=0; st.ms++; } else { 
+                st.cb++; st.mCb=Math.max(st.mCb, st.cb); 
+                if(j==='PERFECT') st.pf++; else st.gd++;
+                st.sc+=(1000000/totN)*(j==='PERFECT'?1:.65); 
+                for(let i=0;i<12;i++) pts.push({x:x*(pW/2),y:0,vx:(Math.random()-.5)*12,vy:(Math.random()-.5)*12,l:1,c:j==='PERFECT'?'#fde047':'#93c5fd'}); 
+            }
+            
+            let scEl = $('score'); let cbEl = $('combo'); let cbBox = $('combo-box');
+            
+            if(scEl) scEl.innerText=Math.floor(st.sc).toString().padStart(7,'0'); 
+            if(cbEl) cbEl.innerText=st.cb;
+            
+            if(st.cb>0 && cbBox){ cbBox.style.opacity=1; cbEl.classList.remove('glitch'); void cbEl.offsetWidth; cbEl.style.transform='scale(1.2)'; setTimeout(()=>cbEl.style.transform='scale(1)',100); }
+            else if (cbBox) { cbBox.style.opacity=0; let uiC = $('play-ui'); uiC.classList.add('glitch'); setTimeout(()=>uiC.classList.remove('glitch'),200); }
+
+            if (st.mode === 'multi' && currentRoomId && opId && db && !isOfflineMode) {
+                const now = Date.now();
+                if (now - lastSyncTime > 500) {
+                    lastSyncTime = now;
+                    updateDoc(doc(publicRoomsRef, currentRoomId), { [`players.${userId}.score`]: st.sc }).catch(e=>{});
+                }
+            }
+        };
+
+        const endGame = () => {
+            isPlay = false; $('play-ui').classList.add('hidden'); $('res-screen').classList.remove('hidden'); 
+            
+            let finalScore = Math.round(st.sc);
+            let rank = getRankInfo(finalScore);
+            let acc = ((st.pf + st.gd * 0.65) / totN * 100).toFixed(2); if (isNaN(acc)) acc = "0.00";
+            
+            saveScore(trs[st.tIdx].id, st.df, finalScore);
+            
+            $('r-sc').innerText = finalScore.toString().padStart(7,'0'); 
+            $('r-cb').innerText = st.mCb; $('r-pf').innerText = st.pf; $('r-gd').innerText = st.gd; $('r-ms').innerText = st.ms; 
+            $('r-acc').innerText = acc + '%'; 
+            $('r-rank').innerText = rank.r; $('r-rank').style.color = rank.c;
+            
+            if (st.mode === 'multi' && currentRoomId && db && !isOfflineMode) {
+                $('opponent-info').classList.add('hidden');
+                $('multi-result-box').classList.remove('hidden');
+                $('r-my-name').innerText = "YOU"; $('r-op-name').innerText = "RIVAL";
+                $('r-my-sc-val').innerText = finalScore.toString().padStart(7,'0');
+                $('multi-win-lose').innerText = "WAITING RIVAL..."; $('multi-win-lose').style.color = "#ffffff";
+                $('r-op-sc-val').innerText = "-------";
+                updateDoc(doc(publicRoomsRef, currentRoomId), { [`players.${userId}.status`]: 'finished', [`players.${userId}.score`]: finalScore }).catch(e=>{});
+            } else {
+                $('multi-result-box').classList.add('hidden');
+            }
+            stopAudio();
+        };
+
+        const loop = () => {
+            if(!isPlay) return; let t=aCtx.currentTime-mStart; 
+            
+            checkDrag();
+            
+            let pulse = 0;
+            if (analyser && dataArray) { analyser.getByteFrequencyData(dataArray); let sum = 0; for(let i=0; i<dataArray.length; i++) sum += dataArray[i]; pulse = (sum / dataArray.length) / 255; }
+            
+            ctx.fillStyle='#000'; ctx.fillRect(0,0,cvs.width,cvs.height);
+            if (pulse > 0.1) { ctx.fillStyle = st.c; ctx.globalAlpha = pulse * 0.15; ctx.beginPath(); ctx.arc(cvs.width/2, cvs.height/2, Math.max(cvs.width, cvs.height) * (0.2 + pulse * 0.3), 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1.0; }
+
+            ctx.save();
+            let ls=getLS(t); ctx.save(); ctx.translate(cvs.width/2 + (ls.x||0)*cvs.width, cvs.height*ls.y); ctx.rotate(ls.a);
+            ctx.strokeStyle=st.c; ctx.globalAlpha=.3; ctx.lineWidth=12; ctx.beginPath(); ctx.moveTo(-cvs.width*2,0); ctx.lineTo(cvs.width*2,0); ctx.stroke();
+            ctx.globalAlpha=1; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(-cvs.width*2,0); ctx.lineTo(cvs.width*2,0); ctx.stroke();
+            
+            for(let n of chart){
+                if(n.type!=='hold'&&n.isHit || n.type==='hold'&&t>n.time+n.duration) continue;
+                let d=(n.time-t)*st.spd; let td = n.type==='hold' ? (n.time+n.duration-t)*st.spd : d;
+                if(d>cvs.height || td<-200) continue; 
+                let nx=n.x*(pW/2);
+                if(n.type==='hold'){
+                    let iH=st.hlds.includes(n); let hd=(n.isHit && !n.isMissed && iH)?0:d, w=nW-40, h=Math.abs(-hd+td), yT=Math.min(-hd,-td), yB=Math.max(-hd,-td), ct=8;
+                    ctx.beginPath(); if(h<ct*2) ctx.rect(nx-w/2,yT,w,h); 
+                    else { ctx.moveTo(nx-w/2+ct,yT); ctx.lineTo(nx+w/2-ct,yT); ctx.lineTo(nx+w/2,yT+ct); ctx.lineTo(nx+w/2,yB-ct); ctx.lineTo(nx+w/2-ct,yB); ctx.lineTo(nx-w/2+ct,yB); ctx.lineTo(nx-w/2,yB-ct); ctx.lineTo(nx-w/2,yT+ct); ctx.closePath(); }
+                    ctx.fillStyle=n.isMissed?'#4b5563':(iH?'#fff':st.c); ctx.globalAlpha=.5; ctx.fill(); ctx.globalAlpha=1; 
+                    ctx.strokeStyle=n.isMissed?'#6b7280':'#fff'; ctx.lineWidth=3; ctx.stroke();
+                    if(iH && !n.isMissed){ for(let k=0;k<2;k++) pts.push({x:nx,y:0,vx:(Math.random()-.5)*10,vy:(Math.random()-.5)*10,l:1,c:n.judg==='PERFECT'?'#fde047':'#93c5fd'}); }
+                } else if (n.type==='flick') { drawN(ctx,fCv,nx,-d,nW,n.direction); } else if (n.type==='drag') { drawN(ctx,dCv,nx,-d,nW,n.direction); } else { drawN(ctx,tCv,nx,-d,nW,n.direction); }
+            }
+            for(let i=pts.length-1;i>=0;i--){let pt=pts[i];pt.x+=pt.vx;pt.y+=pt.vy;pt.l-=.05;if(pt.l<=0)pts.splice(i,1);else{ctx.globalAlpha=pt.l;ctx.fillStyle=pt.c;ctx.fillRect(pt.x-4,pt.y-4,8,8);}}
+            ctx.restore();
+            for(let n of chart) if(!n.isHit&&t>n.time+.2) { n.isHit=true; n.isMissed=true; reg('MISS', n.x); }
+            ctx.restore();
+            
+            let progP = Math.min(100,Math.max(0,(t/mDur)*100))+'%';
+            $('prog').style.width = progP;
+            
+            if(t>mDur+2) { endGame(); } else requestAnimationFrame(loop);
+        };
+
+        const startGame = () => {
+            initAudio();
+            if (!analyser && aCtx) { analyser = aCtx.createAnalyser(); analyser.fftSize = 128; dataArray = new Uint8Array(analyser.frequencyBinCount); }
+
+            $('start-screen').classList.add('hidden'); $('res-screen').classList.add('hidden'); 
+            
+            $('play-ui').classList.remove('hidden');
+            if (st.mode === 'multi') $('opponent-info').classList.remove('hidden');
+
+            st.sc=st.cb=st.mCb=st.pf=st.gd=st.ms=0; st.hlds=[]; st.spd=parseFloat($('speed').value)*100; st.c=trs[st.tIdx].c; evIdx=0; tch={}; pts=[];
+            
+            $('score').innerText='0000000'; $('combo').innerText='0'; $('combo-box').style.opacity=0; $('op-score').innerText='0000000';
+            
+            setCvs(tCv,st.c,'tap'); setCvs(fCv,st.c,'flick'); setCvs(dCv,st.c,'drag');
+
+            let tr=trs[st.tIdx], cConfig = cfg[tr.id];
+            if(cConfig && cConfig.isCustom) cConfig.r = 15/cConfig.bpm;
+            
+            let chartBase, evsBase;
+            if(cConfig && cConfig.isCustom && cConfig.buffer) { 
+                mDur = cConfig.buffer.duration; 
+                aSrc = aCtx.createBufferSource(); aSrc.buffer = cConfig.buffer; aSrc.connect(bgmGainNode); 
+                chartBase = genC(cConfig, mDur); evsBase = genE('cus', mDur, cConfig.bpm, true); 
+            } else { 
+                mDur = tr.id.startsWith('t_') ? 15 : 45; 
+                chartBase = genC(cConfig || cfg['t_tap'], mDur); evsBase = genE(tr.id, mDur, cConfig ? cConfig.bpm : 120, false); aSrc = null; 
+            }
+            
+            chart = JSON.parse(JSON.stringify(chartBase)); evs = JSON.parse(JSON.stringify(evsBase));
+            
+            totN = chartBase.length||1; mStart = aCtx.currentTime+2.5; isPlay = true; isWaitingStart = false;
+            
+            if(aSrc) aSrc.start(mStart); 
+            else { 
+                oscs=[]; let c = cConfig || cfg['t_tap']; 
+                for(let t=0;t<mDur;t+=c.r){
+                    let o=aCtx.createOscillator(),g=aCtx.createGain(); o.type=c.tp; o.frequency.value=c.f*c.s[Math.floor(Math.random()*c.s.length)];
+                    o.connect(g);g.connect(bgmGainNode); let sT=mStart+t; o.start(sT); g.gain.setValueAtTime(0,sT); g.gain.linearRampToValueAtTime(.1,sT+.05); g.gain.exponentialRampToValueAtTime(.001,sT+.2); o.stop(sT+.2); oscs.push(o);
+                } 
+            }
+            requestAnimationFrame(loop);
+        };
+
+        $('btn-play').onclick = () => { if (st.mode === 'single') startGame(); };
+        $('btn-re-retry').onclick = () => { $('res-screen').classList.add('hidden'); startGame(); };
+        $('btn-re').onclick = () => { 
+            $('res-screen').classList.add('hidden'); $('start-screen').classList.remove('hidden'); 
+            if (st.mode === 'multi' && currentRoomId && db && !isOfflineMode) {
+                const roomRef = doc(publicRoomsRef, currentRoomId);
+                if (isHost) { updateDoc(roomRef, { status: 'waiting', [`players.${userId}.ready`]: false, [`players.${userId}.status`]: 'waiting', [`players.${opId}.ready`]: false, [`players.${opId}.status`]: 'waiting' }).catch(e=>{}); } 
+                else { updateDoc(roomRef, { [`players.${userId}.ready`]: false, [`players.${userId}.status`]: 'waiting' }).catch(e=>{}); }
+                $('multi-room-area').classList.remove('hidden');
+            }
+            updUI(); 
+        };
+        
+        $('btn-pause').onclick = () => { if(!isPlay || st.mode==='multi') return; aCtx.suspend(); $('pause-screen').classList.remove('hidden'); };
+        $('btn-resume').onclick = () => { aCtx.resume(); $('pause-screen').classList.add('hidden'); };
+        $('btn-retry-pause').onclick = () => { stopAudio(); $('pause-screen').classList.add('hidden'); isPlay=false; startGame(); };
+        $('btn-quit').onclick = () => { stopAudio(); if(aCtx.state==='suspended') aCtx.resume(); isPlay=false; $('pause-screen').classList.add('hidden'); $('play-ui').classList.add('hidden'); $('start-screen').classList.remove('hidden'); updUI(); };
+    </script>
+</body>
+</html>
